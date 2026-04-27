@@ -89,19 +89,22 @@ def calculate_duration_within_day(
     This handles cross-midnight events by only counting the portion that
     falls within the specified day.
     """
-    utc = datetime.timezone.utc
-    start_utc = start.astimezone(utc)
-    end_utc = end.astimezone(utc)
+    local_tz = timezone.get_default_timezone()
+
+    start_local = timezone.localtime(start)
+    end_local = timezone.localtime(end)
 
     day_start = timezone.make_aware(
-        datetime.datetime.combine(day_date, datetime.time.min)
-    ).astimezone(utc)
+        datetime.datetime.combine(day_date, datetime.time.min),
+        local_tz,
+    )
     day_end = timezone.make_aware(
-        datetime.datetime.combine(day_date + datetime.timedelta(days=1), datetime.time.min)
-    ).astimezone(utc)
+        datetime.datetime.combine(day_date + datetime.timedelta(days=1), datetime.time.min),
+        local_tz,
+    )
 
-    effective_start = max(start_utc, day_start)
-    effective_end = min(end_utc, day_end)
+    effective_start = max(start_local, day_start)
+    effective_end = min(end_local, day_end)
 
     if effective_start >= effective_end:
         return datetime.timedelta(0)
@@ -120,7 +123,6 @@ def get_daily_summary(child, date):
     - tummy_time: total_duration, count
     - notes: list of notes
     """
-    from django.db.models import Sum, Count
     from core import models
 
     day_start = timezone.make_aware(

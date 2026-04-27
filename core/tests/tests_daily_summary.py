@@ -295,3 +295,165 @@ class DailySummaryUtilsTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.child1.first_name)
         self.assertContains(response, self.child2.first_name)
+
+    def test_daily_summary_page_and_api_use_same_logic(self):
+        """
+        Test that the page context and API return the same summary values,
+        proving they use the same underlying get_daily_summary function.
+        """
+        from rest_framework.test import APIClient
+        from django.contrib.auth import get_user_model
+
+        api_client = APIClient()
+        api_client.login(username="testuser", password="testpass123")
+
+        day = timezone.localdate()
+        day_start = timezone.make_aware(
+            datetime.datetime.combine(day, datetime.time.min)
+        )
+
+        models.Sleep.objects.create(
+            child=self.child1,
+            start=day_start + datetime.timedelta(hours=10),
+            end=day_start + datetime.timedelta(hours=12),
+            nap=True,
+        )
+
+        models.Sleep.objects.create(
+            child=self.child1,
+            start=day_start + datetime.timedelta(hours=14),
+            end=day_start + datetime.timedelta(hours=15, minutes=30),
+            nap=True,
+        )
+
+        models.Feeding.objects.create(
+            child=self.child1,
+            start=day_start + datetime.timedelta(hours=8),
+            end=day_start + datetime.timedelta(hours=8, minutes=15),
+            type="breast milk",
+            method="left breast",
+            amount=100,
+        )
+
+        models.Feeding.objects.create(
+            child=self.child1,
+            start=day_start + datetime.timedelta(hours=12),
+            end=day_start + datetime.timedelta(hours=12, minutes=20),
+            type="breast milk",
+            method="right breast",
+            amount=120,
+        )
+
+        models.DiaperChange.objects.create(
+            child=self.child1,
+            time=day_start + datetime.timedelta(hours=9),
+            wet=True,
+            solid=False,
+        )
+
+        models.DiaperChange.objects.create(
+            child=self.child1,
+            time=day_start + datetime.timedelta(hours=16),
+            wet=True,
+            solid=True,
+        )
+
+        models.TummyTime.objects.create(
+            child=self.child1,
+            start=day_start + datetime.timedelta(hours=15),
+            end=day_start + datetime.timedelta(hours=15, minutes=15),
+        )
+
+        models.Note.objects.create(
+            child=self.child1,
+            time=day_start + datetime.timedelta(hours=11),
+            note="Test note for alignment",
+        )
+
+        page_response = self.client.get(
+            "/summary/{}/".format(self.child1.slug),
+            {"date": day.strftime("%Y-%m-%d")}
+        )
+
+        api_response = api_client.get(
+            "/api/summary/{}/".format(self.child1.slug),
+            {"date": day.strftime("%Y-%m-%d")}
+        )
+
+        self.assertEqual(page_response.status_code, 200)
+        self.assertEqual(api_response.status_code, 200)
+
+        page_summary = page_response.context["summary"]
+        api_data = api_response.data
+
+        expected_sleep_duration = datetime.timedelta(hours=3, minutes=30)
+        self.assertEqual(page_summary["sleep"]["total_duration"], expected_sleep_duration)
+        self.assertEqual(page_summary["sleep"]["count"], 2)
+        self.assertEqual(page_summary["sleep"]["naps_count"], 2)
+
+        def parse_duration(duration_str):
+            if duration_str is None:
+                return datetime.timedelta(0)
+            if isinstance(duration_str, str):
+                if "PT" in duration_str:
+                    hours = 0
+                    minutes = 0
+                    seconds = 0
+                    if "H" in duration_str:
+                        hours_str = duration_str.split("H")[0].split("PT")[1]
+                        hours = int(hours_str) if hours_str else 0
+                        remaining = duration_str.split("H")[1]
+                    else:
+                        remaining = duration_str.split("PT")[1]
+                    if "M" in remaining:
+                        minutes_str = remaining.split("M")[0]
+                        minutes = int(minutes_str) if minutes_str else 0
+                        remaining = remaining.split("M")[1]
+                    if "S" in remaining:
+                        seconds_str = remaining.split("S")[0]
+                        seconds = int(seconds_str) if seconds_str else 0
+                    return datetime.timedelta(hours=hours, minutes=minutes, seconds=seconds)
+                else:
+                    parts = duration_str.split(':')
+                    return datetime.timedelta(
+                        hours=int(parts[0]),
+                        minutes=int(parts[1]),
+                        seconds=int(float(parts[2]))
+                    )
+            return duration_str
+
+        api_sleep_duration = parse_duration(api_data["sleep"]["total_duration"])
+        self.assertEqual(api_sleep_duration, expected_sleep_duration)
+        self.assertEqual(api_data["sleep"]["count"], 2)
+        self.assertEqual(api_data["sleep"]["naps_count"], 2)
+
+        expected_feeding_count = 2
+        expected_feeding_amount = 220.0
+        self.assertEqual(page_summary["feeding"]["count"], expected_feeding_count)
+        self.assertEqual(page_summary["feeding"]["total_amount"], expected_feeding_amount)
+        self.assertEqual(api_data["feeding"]["count"], expected_feeding_count)
+        self.assertEqual(api_data["feeding"]["total_amount"], expected_feeding_amount)
+
+        expected_diaper_count = 2
+        expected_wet_count = 1
+        expected_both_count = 1
+        self.assertEqual(page_summary["diaper_change"]["count"], expected_diaper_count)
+        self.assertEqual(page_summary["diaper_change"]["by_type"]["wet"], expected_wet_count)
+        self.assertEqual(page_summary["diaper_change"]["by_type"]["both"], expected_both_count)
+        self.assertEqual(api_data["diaper_change"]["count"], expected_diaper_count)
+        self.assertEqual(api_data["diaper_change"]["by_type"]["wet"], expected_wet_count)
+        self.assertEqual(api_data["diaper_change"]["by_type"]["both"], expected_both_count)
+
+        expected_tummy_time_duration = datetime.timedelta(minutes=15)
+        expected_tummy_time_count = 1
+        self.assertEqual(page_summary["tummy_time"]["total_duration"], expected_tummy_time_duration)
+        self.assertEqual(page_summary["tummy_time"]["count"], expected_tummy_time_count)
+
+        api_tummy_duration = parse_duration(api_data["tummy_time"]["total_duration"])
+        self.assertEqual(api_tummy_duration, expected_tummy_time_duration)
+        self.assertEqual(api_data["tummy_time"]["count"], expected_tummy_time_count)
+
+        self.assertEqual(len(page_summary["notes"]), 1)
+        self.assertEqual(page_summary["notes"][0].note, "Test note for alignment")
+        self.assertEqual(len(api_data["notes"]), 1)
+        self.assertEqual(api_data["notes"][0]["note"], "Test note for alignment")

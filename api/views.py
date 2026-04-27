@@ -167,6 +167,7 @@ class ProfileView(views.APIView):
 
 class DailySummaryView(views.APIView):
     schema = AutoSchema(operation_id_base="DailySummary")
+    queryset = models.Child.objects.all()
 
     def get(self, request, slug=None):
         from django.utils import timezone
