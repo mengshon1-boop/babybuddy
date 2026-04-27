@@ -163,3 +163,42 @@ class ProfileView(views.APIView):
         )
         serializer = self.serializer_class(settings)
         return Response(serializer.data)
+
+
+class DailySummaryView(views.APIView):
+    schema = AutoSchema(operation_id_base="DailySummary")
+
+    def get(self, request, slug=None):
+        from django.utils import timezone
+        from core.utils import get_daily_summary
+
+        date_str = request.query_params.get("date", str(timezone.localdate()))
+        try:
+            selected_date = timezone.datetime.strptime(date_str, "%Y-%m-%d").date()
+        except ValueError:
+            selected_date = timezone.localdate()
+
+        serializer_context = {"request": request}
+
+        if slug:
+            child = get_object_or_404(models.Child, slug=slug)
+            summary = get_daily_summary(child, selected_date)
+            serializer = serializers.DailySummarySerializer(
+                summary, context=serializer_context
+            )
+            return Response(serializer.data)
+        else:
+            children = models.Child.objects.all()
+            summaries = []
+            for child in children:
+                summary = get_daily_summary(child, selected_date)
+                summaries.append(summary)
+
+            return Response({
+                "date": selected_date.isoformat(),
+                "summaries": [
+                    serializers.DailySummarySerializer(
+                        s, context=serializer_context
+                    ).data for s in summaries
+                ],
+            })

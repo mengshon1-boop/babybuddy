@@ -232,3 +232,14 @@ class ViewsTestCase(TestCase):
         self.assertEqual(page.status_code, 200)
         page = self.c.get("/weight/{}/delete/".format(entry.id))
         self.assertEqual(page.status_code, 200)
+
+    def test_daily_summary_view(self):
+        page = self.c.get("/summary/")
+        self.assertEqual(page.status_code, 200)
+
+        child = models.Child.objects.first()
+        page = self.c.get("/summary/{}/".format(child.slug))
+        self.assertEqual(page.status_code, 200)
+
+        page = self.c.get("/summary/", {"date": "2024-01-01"})
+        self.assertEqual(page.status_code, 200)

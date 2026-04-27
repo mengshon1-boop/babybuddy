@@ -315,3 +315,45 @@ class ProfileSerializer(serializers.ModelSerializer):
             "api_key",
         )
         extra_kwargs = {k: {"read_only": True} for k in fields}
+
+
+class SleepSummarySerializer(serializers.Serializer):
+    total_duration = serializers.DurationField(read_only=True)
+    count = serializers.IntegerField(read_only=True)
+    naps_count = serializers.IntegerField(read_only=True)
+
+
+class FeedingTypeSummarySerializer(serializers.Serializer):
+    count = serializers.IntegerField(read_only=True)
+    total_amount = serializers.FloatField(read_only=True)
+
+
+class FeedingSummarySerializer(serializers.Serializer):
+    count = serializers.IntegerField(read_only=True)
+    total_amount = serializers.FloatField(read_only=True)
+    by_type = serializers.DictField(read_only=True)
+
+
+class DiaperChangeSummarySerializer(serializers.Serializer):
+    count = serializers.IntegerField(read_only=True)
+    by_type = serializers.DictField(read_only=True)
+
+
+class TummyTimeSummarySerializer(serializers.Serializer):
+    total_duration = serializers.DurationField(read_only=True)
+    count = serializers.IntegerField(read_only=True)
+
+
+class DailySummarySerializer(serializers.Serializer):
+    child = ChildSerializer(read_only=True)
+    date = serializers.DateField(read_only=True)
+    sleep = SleepSummarySerializer(read_only=True)
+    feeding = FeedingSummarySerializer(read_only=True)
+    diaper_change = DiaperChangeSummarySerializer(read_only=True)
+    tummy_time = TummyTimeSummarySerializer(read_only=True)
+    notes = NoteSerializer(many=True, read_only=True)
+
+
+class DailySummaryListSerializer(serializers.Serializer):
+    date = serializers.DateField(read_only=True)
+    summaries = DailySummarySerializer(many=True, read_only=True)
