@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import datetime
+
 from babybuddy.models import get_user_model
 from core import models
 from django.urls import reverse
@@ -893,3 +895,120 @@ class TestProfileAPITestCase(APITestCase):
         self.assertIn("api_key", response.data)
         self.assertTrue(isinstance(response.data["api_key"], str))
         self.assertGreater(len(response.data["api_key"]), 30)
+
+
+class DailySummaryAPITestCase(APITestCase):
+    fixtures = ["tests.json"]
+
+    def setUp(self):
+        self.client.login(username="admin", password="admin")
+
+    def test_daily_summary_api_endpoint(self):
+        response = self.client.get("/api/summary/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("date", response.data)
+        self.assertIn("summaries", response.data)
+
+    def test_daily_summary_api_with_child(self):
+        child = models.Child.objects.first()
+        response = self.client.get(f"/api/summary/{child.slug}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_daily_summary_api_with_date(self):
+        response = self.client.get("/api/summary/", {"date": "2017-11-18"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["date"], "2017-11-18")
+
+    def test_daily_summary_api_structure(self):
+        child = models.Child.objects.first()
+        response = self.client.get(f"/api/summary/{child.slug}/", {"date": "2017-11-18"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.assertIn("sleep", response.data)
+        self.assertIn("feeding", response.data)
+        self.assertIn("diaper_change", response.data)
+        self.assertIn("tummy_time", response.data)
+        self.assertIn("notes", response.data)
+
+        self.assertIn("total_duration", response.data["sleep"])
+        self.assertIn("count", response.data["sleep"])
+        self.assertIn("naps_count", response.data["sleep"])
+
+        self.assertIn("count", response.data["feeding"])
+        self.assertIn("total_amount", response.data["feeding"])
+        self.assertIn("by_type", response.data["feeding"])
+
+        self.assertIn("count", response.data["diaper_change"])
+        self.assertIn("by_type", response.data["diaper_change"])
+
+        self.assertIn("total_duration", response.data["tummy_time"])
+        self.assertIn("count", response.data["tummy_time"])
+
+    def test_daily_summary_api_multiple_children_isolation(self):
+        child1 = models.Child.objects.first()
+
+        day = timezone.localdate()
+        day_start = timezone.make_aware(
+            datetime.datetime.combine(day, datetime.time.min)
+        )
+
+        models.Sleep.objects.create(
+            child=child1,
+            start=day_start + datetime.timedelta(hours=10),
+            end=day_start + datetime.timedelta(hours=12),
+            nap=True,
+        )
+
+        response1 = self.client.get(f"/api/summary/{child1.slug}/", {"date": day.strftime("%Y-%m-%d")})
+        self.assertEqual(response1.status_code, status.HTTP_200_OK)
+        self.assertEqual(response1.data["sleep"]["count"], 1)
+
+    def test_daily_summary_api_cross_midnight_sleep(self):
+        child = models.Child.objects.first()
+        day = timezone.localdate()
+        previous_day = day - datetime.timedelta(days=1)
+
+        sleep_start = timezone.make_aware(
+            datetime.datetime.combine(previous_day, datetime.time(22, 0))
+        )
+        sleep_end = timezone.make_aware(
+            datetime.datetime.combine(day, datetime.time(6, 0))
+        )
+
+        models.Sleep.objects.create(
+            child=child,
+            start=sleep_start,
+            end=sleep_end,
+            nap=False,
+        )
+
+        response_prev = self.client.get(
+            f"/api/summary/{child.slug}/",
+            {"date": previous_day.strftime("%Y-%m-%d")}
+        )
+        response_current = self.client.get(
+            f"/api/summary/{child.slug}/",
+            {"date": day.strftime("%Y-%m-%d")}
+        )
+
+        self.assertEqual(response_prev.status_code, status.HTTP_200_OK)
+        self.assertEqual(response_current.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(response_prev.data["sleep"]["count"], 1)
+        self.assertEqual(response_current.data["sleep"]["count"], 1)
+
+    def test_daily_summary_api_empty_state(self):
+        child = models.Child.objects.first()
+        empty_day = "2000-01-01"
+
+        response = self.client.get(
+            f"/api/summary/{child.slug}/",
+            {"date": empty_day}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["sleep"]["count"], 0)
+        self.assertEqual(response.data["feeding"]["count"], 0)
+        self.assertEqual(response.data["diaper_change"]["count"], 0)
+        self.assertEqual(response.data["tummy_time"]["count"], 0)
+        self.assertEqual(len(response.data["notes"]), 0)
