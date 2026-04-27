@@ -1,0 +1,142 @@
+{% extends 'babybuddy/page.html' %}
+{% load i18n widget_tweaks %}
+
+{% block title %}
+    {% trans "Import Data from CSV" %}
+{% endblock %}
+
+{% block breadcrumbs %}
+    <li class="breadcrumb-item active" aria-current="page">{% trans "Import" %}</li>
+{% endblock %}
+
+{% block content %}
+    <h1>{% trans "Import Data from CSV" %}</h1>
+
+    <div class="alert alert-info mb-4" role="alert">
+        <h5 class="alert-heading">{% trans "CSV Format" %}</h5>
+        <p>{% trans "Your CSV file must contain a 'type' column to identify the record type. Supported types:" %}</p>
+        <ul class="mb-0">
+            <li><code>sleep</code> - {% trans "Requires: start, end. Optional: nap, note/notes" %}</li>
+            <li><code>feeding</code> - {% trans "Requires: start, end. Optional: type/feeding_type, method, amount, note/notes" %}</li>
+            <li><code>diaper change</code> - {% trans "Requires: time. Optional: wet, solid, color, amount, note/notes" %}</li>
+            <li><code>tummy time</code> - {% trans "Requires: start, end. Optional: milestone" %}</li>
+            <li><code>note</code> - {% trans "Requires: note. Optional: time" %}</li>
+        </ul>
+        <hr>
+        <p class="mb-0">
+            {% trans "Date/time format: " %}<code>YYYY-MM-DD HH:MM:SS</code>
+            {% trans " or " %}<code>YYYY-MM-DD HH:MM</code>
+        </p>
+        <p class="mb-0">
+            {% trans "Boolean values (for wet, solid, nap): 1/0, true/false, yes/no" %}
+        </p>
+    </div>
+
+    {% if import_result %}
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">{% trans "Import Results" %}</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="alert alert-success mb-0">
+                            <strong>{% trans "Successfully imported:" %}</strong>
+                            {{ import_result.success_count }} {% trans "records" %}
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="alert {% if import_result.error_count > 0 %}alert-danger{% else %}alert-secondary{% endif %} mb-0">
+                            <strong>{% trans "Failed to import:" %}</strong>
+                            {{ import_result.error_count }} {% trans "records" %}
+                        </div>
+                    </div>
+                </div>
+
+                {% if import_result.errors %}
+                    <hr>
+                    <h6>{% trans "Errors:" %}</h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped">
+                            <thead>
+                                <tr>
+                                    <th>{% trans "Row" %}</th>
+                                    <th>{% trans "Error Message" %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for error in import_result.errors %}
+                                    <tr>
+                                        <td><span class="badge bg-secondary">Row {{ error.row }}</span></td>
+                                        <td>{{ error.message }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    {% endif %}
+
+    <div class="card">
+        <div class="card-body">
+            <form role="form" method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+
+                {% for field in form %}
+                    <div class="mb-3">
+                        <label for="{{ field.id_for_label }}" class="form-label">
+                            {{ field.label }}
+                            {% if field.field.required %}
+                                <span class="text-danger">*</span>
+                            {% endif %}
+                        </label>
+
+                        {% if field.help_text %}
+                            <small id="{{ field.id_for_label }}_help" class="form-text text-muted">
+                                {{ field.help_text }}
+                            </small>
+                        {% endif %}
+
+                        {% if field.errors %}
+                            {% for error in field.errors %}
+                                <div class="invalid-feedback d-block">
+                                    {{ error }}
+                                </div>
+                            {% endfor %}
+                        {% endif %}
+
+                        {% if field.name == 'child' and field.field.queryset.exists %}
+                            <div class="row">
+                                {% for choice in field %}
+                                    <div class="col-md-4">
+                                        <div class="card mb-2 {% if choice.data.selected %}border-primary{% endif %}">
+                                            <div class="card-body p-2">
+                                                <div class="form-check">
+                                                    {{ choice.tag }}
+                                                    <label class="form-check-label fw-bold" for="{{ choice.id_for_label }}">
+                                                        {{ choice.choice_label }}
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        {% elif field.name == 'csv_file' %}
+                            {{ field|add_class:"form-control" }}
+                        {% else %}
+                            {{ field|add_class:"form-control" }}
+                        {% endif %}
+                    </div>
+                {% endfor %}
+
+                <button type="submit" class="btn btn-primary btn-lg">
+                    <i class="icon-upload" aria-hidden="true"></i>
+                    {% trans "Import" %}
+                </button>
+            </form>
+        </div>
+    </div>
+{% endblock %}
