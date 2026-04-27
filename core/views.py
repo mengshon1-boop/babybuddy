@@ -603,3 +603,51 @@ class WeightDelete(CoreDeleteView):
     model = models.Weight
     permission_required = ("core.delete_weight",)
     success_url = reverse_lazy("core:weight-list")
+
+
+class CSVImportView(LoginRequiredMixin, FormView):
+    template_name = "core/csv_import.html"
+    form_class = forms.CSVImportForm
+    success_url = reverse_lazy("core:csv-import")
+
+    def get_permission_required(self):
+        return [
+            "core.add_sleep",
+            "core.add_feeding",
+            "core.add_diaperchange",
+            "core.add_tummytime",
+            "core.add_note",
+        ]
+
+    def form_valid(self, form):
+        csv_file = form.cleaned_data["csv_file"]
+        child = form.cleaned_data.get("child")
+
+        service = forms.CSVImportService(
+            user=self.request.user,
+            child_id=child.id if child else None,
+        )
+
+        result = service.import_csv(csv_file)
+
+        if result["success_count"] > 0:
+            messages.success(
+                self.request,
+                _("Successfully imported %(count)s records.")
+                % {"count": result["success_count"]},
+            )
+
+        if result["error_count"] > 0:
+            error_msg = _("Failed to import %(count)s records.") % {
+                "count": result["error_count"]
+            }
+            messages.error(self.request, error_msg)
+
+        context = self.get_context_data()
+        context["form"] = form
+        context["import_result"] = result
+        return self.render_to_response(context)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        return kwargs
