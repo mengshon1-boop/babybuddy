@@ -92,7 +92,10 @@ class ChildRadioSelect(RadioSelect):
 
     def build_attrs(self, base_attrs, extra_attrs=None):
         attrs = super().build_attrs(base_attrs, extra_attrs)
-        attrs["class"] += " btn-check d-none"
+        if "class" not in attrs:
+            attrs["class"] = "btn-check d-none"
+        else:
+            attrs["class"] += " btn-check d-none"
         return attrs
 
     def create_option(
@@ -115,5 +118,8 @@ class PillRadioSelect(RadioSelect):
 
     def build_attrs(self, base_attrs, extra_attrs=None):
         attrs = super().build_attrs(base_attrs, extra_attrs)
-        attrs["class"] += " btn-check d-none"
+        if "class" not in attrs:
+            attrs["class"] = "btn-check d-none"
+        else:
+            attrs["class"] += " btn-check d-none"
         return attrs

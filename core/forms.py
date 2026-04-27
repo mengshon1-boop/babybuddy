@@ -2,7 +2,6 @@
 from django import forms
 from django.forms import widgets
 from django.conf import settings
-from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from taggit.forms import TagField
@@ -452,3 +451,33 @@ class WeightForm(CoreModelForm, TaggableModelForm):
             "date": DateInput(),
             "notes": forms.Textarea(attrs={"rows": 5}),
         }
+
+
+class CSVImportForm(forms.Form):
+    csv_file = forms.FileField(
+        label=_("CSV File"),
+        help_text=_(
+            "Upload a CSV file containing records. The file must have a 'type' column to specify the record type. "
+            "Supported types: sleep, feeding, diaper change, tummy time, note."
+        ),
+    )
+    child = forms.ModelChoiceField(
+        queryset=models.Child.objects.all(),
+        required=False,
+        label=_("Child (optional)"),
+        help_text=_(
+            "Select a child to associate all records with. If not selected, the CSV must contain a 'child_id' column."
+        ),
+        widget=ChildRadioSelect,
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if models.Child.count() == 1:
+            self.fields["child"].initial = models.Child.objects.first()
+
+    def clean_csv_file(self):
+        csv_file = self.cleaned_data["csv_file"]
+        if not csv_file.name.endswith(".csv"):
+            raise forms.ValidationError(_("File must be a CSV file."))
+        return csv_file
