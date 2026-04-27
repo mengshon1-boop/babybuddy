@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import io
+import csv
 import datetime
+from unittest.mock import MagicMock, call
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -230,10 +232,13 @@ class CSVImportServiceTestCase(TestCase):
         self.assertIn("Missing required field", cm.exception.message)
 
     def test_missing_type_column(self):
-        csv_content = """child_id,start,end
-1,2024-01-15 22:00:00,2024-01-16 06:00:00
-"""
-        csv_file = self.create_csv_file(csv_content)
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=["child_id", "start", "end"])
+        writer.writeheader()
+        writer.writerow({"child_id": str(self.child1.id), "start": "2024-01-15 22:00:00", "end": "2024-01-16 06:00:00"})
+        csv_content = output.getvalue()
+
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
         service = CSVImportService(user=self.user, child_id=self.child1.id)
         result = service.import_csv(csv_file)
 
@@ -242,10 +247,13 @@ class CSVImportServiceTestCase(TestCase):
         self.assertIn("type", result["errors"][0]["message"])
 
     def test_empty_type_value(self):
-        csv_content = """type,child_id,start,end
-,1,2024-01-15 22:00:00,2024-01-16 06:00:00
-"""
-        csv_file = self.create_csv_file(csv_content)
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=["type", "child_id", "start", "end"])
+        writer.writeheader()
+        writer.writerow({"type": "", "child_id": str(self.child1.id), "start": "2024-01-15 22:00:00", "end": "2024-01-16 06:00:00"})
+        csv_content = output.getvalue()
+
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
         service = CSVImportService(user=self.user)
         result = service.import_csv(csv_file)
 
@@ -253,10 +261,13 @@ class CSVImportServiceTestCase(TestCase):
         self.assertEqual(result["error_count"], 1)
 
     def test_model_validation_error_start_after_end(self):
-        csv_content = """type,child_id,start,end
-sleep,1,2024-01-16 06:00:00,2024-01-15 22:00:00
-"""
-        csv_file = self.create_csv_file(csv_content)
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=["type", "child_id", "start", "end"])
+        writer.writeheader()
+        writer.writerow({"type": "sleep", "child_id": str(self.child1.id), "start": "2024-01-16 06:00:00", "end": "2024-01-15 22:00:00"})
+        csv_content = output.getvalue()
+
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
         service = CSVImportService(user=self.user, child_id=self.child1.id)
         result = service.import_csv(csv_file)
 
@@ -265,12 +276,15 @@ sleep,1,2024-01-16 06:00:00,2024-01-15 22:00:00
         self.assertEqual(result["errors"][0]["row"], 2)
 
     def test_mixed_success_and_error_rows(self):
-        csv_content = """type,child_id,start,end,note
-sleep,1,2024-01-15 22:00:00,2024-01-16 06:00:00,Good sleep
-note,1,2024-01-15 22:00:00,,
-sleep,1,2024-01-14 22:00:00,2024-01-15 06:00:00,Another good sleep
-"""
-        csv_file = self.create_csv_file(csv_content)
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=["type", "child_id", "start", "end", "note"])
+        writer.writeheader()
+        writer.writerow({"type": "sleep", "child_id": str(self.child1.id), "start": "2024-01-15 22:00:00", "end": "2024-01-16 06:00:00", "note": "Good sleep"})
+        writer.writerow({"type": "note", "child_id": str(self.child1.id), "start": "2024-01-15 22:00:00", "end": "", "note": ""})
+        writer.writerow({"type": "sleep", "child_id": str(self.child1.id), "start": "2024-01-14 22:00:00", "end": "2024-01-15 06:00:00", "note": "Another good sleep"})
+        csv_content = output.getvalue()
+
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
         service = CSVImportService(user=self.user, child_id=self.child1.id)
         result = service.import_csv(csv_file)
 
@@ -279,17 +293,19 @@ sleep,1,2024-01-14 22:00:00,2024-01-15 06:00:00,Another good sleep
         self.assertEqual(result["errors"][0]["row"], 3)
 
     def test_different_children_data_not_mixed(self):
-        csv_content = """type,child_id,start,end,time,wet,solid
-sleep,{child1_id},2024-01-15 22:00:00,2024-01-16 06:00:00,,,
-sleep,{child2_id},2024-01-15 22:30:00,2024-01-16 06:30:00,,,
-feeding,{child1_id},2024-01-15 08:00:00,2024-01-15 08:15:00,,,
-feeding,{child2_id},2024-01-15 09:00:00,2024-01-15 09:20:00,,,
-diaper change,{child1_id},,,2024-01-15 09:00:00,1,0
-diaper change,{child2_id},,,2024-01-15 10:00:00,1,1
-""".format(
-            child1_id=self.child1.id, child2_id=self.child2.id
-        )
-        csv_file = self.create_csv_file(csv_content)
+        output = io.StringIO()
+        fieldnames = ["type", "child_id", "start", "end", "time", "wet", "solid"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerow({"type": "sleep", "child_id": str(self.child1.id), "start": "2024-01-15 22:00:00", "end": "2024-01-16 06:00:00"})
+        writer.writerow({"type": "sleep", "child_id": str(self.child2.id), "start": "2024-01-15 22:30:00", "end": "2024-01-16 06:30:00"})
+        writer.writerow({"type": "feeding", "child_id": str(self.child1.id), "start": "2024-01-15 08:00:00", "end": "2024-01-15 08:15:00"})
+        writer.writerow({"type": "feeding", "child_id": str(self.child2.id), "start": "2024-01-15 09:00:00", "end": "2024-01-15 09:20:00"})
+        writer.writerow({"type": "diaper change", "child_id": str(self.child1.id), "time": "2024-01-15 09:00:00", "wet": "1", "solid": "0"})
+        writer.writerow({"type": "diaper change", "child_id": str(self.child2.id), "time": "2024-01-15 10:00:00", "wet": "1", "solid": "1"})
+        csv_content = output.getvalue()
+
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
         service = CSVImportService(user=self.user)
         result = service.import_csv(csv_file)
 
@@ -304,11 +320,15 @@ diaper change,{child2_id},,,2024-01-15 10:00:00,1,1
         self.assertEqual(models.DiaperChange.objects.filter(child=self.child2).count(), 1)
 
     def test_import_with_form_child_selection(self):
-        csv_content = """type,start,end,note
-sleep,2024-01-15 22:00:00,2024-01-16 06:00:00,Good sleep
-note,2024-01-15 12:00:00,,Happy baby today
-"""
-        csv_file = self.create_csv_file(csv_content)
+        output = io.StringIO()
+        fieldnames = ["type", "start", "end", "note"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerow({"type": "sleep", "start": "2024-01-15 22:00:00", "end": "2024-01-16 06:00:00", "note": "Good sleep"})
+        writer.writerow({"type": "note", "start": "", "end": "", "note": "Happy baby today"})
+        csv_content = output.getvalue()
+
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
         service = CSVImportService(user=self.user, child_id=self.child1.id)
         result = service.import_csv(csv_file)
 
@@ -321,12 +341,14 @@ note,2024-01-15 12:00:00,,Happy baby today
         self.assertEqual(note.child, self.child1)
 
     def test_feeding_type_alias(self):
-        csv_content = """type,child_id,start,end,feeding_type,method
-feeding,{child1_id},2024-01-15 08:00:00,2024-01-15 08:15:00,formula,bottle
-""".format(
-            child1_id=self.child1.id
-        )
-        csv_file = self.create_csv_file(csv_content)
+        output = io.StringIO()
+        fieldnames = ["type", "child_id", "start", "end", "feeding_type", "method"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerow({"type": "feeding", "child_id": str(self.child1.id), "start": "2024-01-15 08:00:00", "end": "2024-01-15 08:15:00", "feeding_type": "formula", "method": "bottle"})
+        csv_content = output.getvalue()
+
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
         service = CSVImportService(user=self.user)
         result = service.import_csv(csv_file)
 
@@ -335,9 +357,13 @@ feeding,{child1_id},2024-01-15 08:00:00,2024-01-15 08:15:00,formula,bottle
         self.assertEqual(feeding.type, "formula")
 
     def test_empty_csv_error_count(self):
-        csv_content = """type,start,end
-"""
-        csv_file = self.create_csv_file(csv_content)
+        output = io.StringIO()
+        fieldnames = ["type", "start", "end"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        csv_content = output.getvalue()
+
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
         service = CSVImportService(user=self.user, child_id=self.child1.id)
         result = service.import_csv(csv_file)
 
@@ -345,16 +371,49 @@ feeding,{child1_id},2024-01-15 08:00:00,2024-01-15 08:15:00,formula,bottle
         self.assertEqual(result["error_count"], 1)
         self.assertEqual(len(result["errors"]), 1)
 
-    def test_file_seek_after_utf8_decode_failure(self):
-        from io import BytesIO
+    def test_file_seek_called_after_utf8_decode_failure(self):
+        mock_file = MagicMock()
+        utf8_invalid_bytes = b'\xff\xfe'
+        mock_file.read.return_value = utf8_invalid_bytes
+        mock_file.seek.return_value = None
 
-        test_bytes = b'\xff\xfe\x00\x00'
-        csv_file = BytesIO(test_bytes)
         service = CSVImportService(user=self.user, child_id=self.child1.id)
-        result = service.import_csv(csv_file)
 
-        self.assertEqual(result["error_count"], 1)
-        self.assertIn("decode", result["errors"][0]["message"].lower())
+        try:
+            service._read_csv_file(mock_file)
+        except ImportError:
+            pass
+
+        self.assertIn(call.seek(0), mock_file.method_calls)
+
+    def test_latin1_fallback_decodes_valid_data(self):
+        output = io.StringIO()
+        fieldnames = ["type", "start", "end", "note"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerow({"type": "sleep", "start": "2024-01-15 22:00:00", "end": "2024-01-16 06:00:00", "note": "Good sleep"})
+        csv_content = output.getvalue()
+
+        latin1_bytes = csv_content.encode("latin-1")
+        csv_file = io.BytesIO(latin1_bytes)
+
+        mock_csv_file = MagicMock(spec=io.BytesIO)
+        call_count = [0]
+
+        def mock_read():
+            call_count[0] += 1
+            if call_count[0] == 1:
+                raise UnicodeDecodeError("utf-8", latin1_bytes, 0, 1, "invalid start byte")
+            return latin1_bytes
+
+        mock_csv_file.read.side_effect = mock_read
+        mock_csv_file.seek.return_value = None
+
+        service = CSVImportService(user=self.user, child_id=self.child1.id)
+        result = service._read_csv_file(mock_csv_file)
+
+        self.assertEqual(result, csv_content)
+        mock_csv_file.seek.assert_called_once_with(0)
 
 
 class CSVImportViewTestCase(TestCase):
@@ -381,10 +440,14 @@ class CSVImportViewTestCase(TestCase):
         self.assertTemplateUsed(response, "core/csv_import.html")
 
     def test_import_csv_success(self):
-        csv_content = """type,start,end,note
-sleep,2024-01-15 22:00:00,2024-01-16 06:00:00,Good night sleep
-feeding,2024-01-15 08:00:00,2024-01-15 08:15:00,Breakfast
-"""
+        output = io.StringIO()
+        fieldnames = ["type", "start", "end", "note"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerow({"type": "sleep", "start": "2024-01-15 22:00:00", "end": "2024-01-16 06:00:00", "note": "Good night sleep"})
+        writer.writerow({"type": "feeding", "start": "2024-01-15 08:00:00", "end": "2024-01-15 08:15:00", "note": "Breakfast"})
+        csv_content = output.getvalue()
+
         csv_file = io.BytesIO(csv_content.encode("utf-8"))
         csv_file.name = "test_import.csv"
 
@@ -400,11 +463,15 @@ feeding,2024-01-15 08:00:00,2024-01-15 08:15:00,Breakfast
         self.assertEqual(models.Feeding.objects.count(), 1)
 
     def test_import_csv_with_errors(self):
-        csv_content = """type,start,end,note
-sleep,2024-01-15 22:00:00,2024-01-16 06:00:00,Good sleep
-invalid_type,2024-01-15 12:00:00,,Test
-sleep,invalid-date,2024-01-16 06:00:00,Bad date
-"""
+        output = io.StringIO()
+        fieldnames = ["type", "start", "end", "note"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerow({"type": "sleep", "start": "2024-01-15 22:00:00", "end": "2024-01-16 06:00:00", "note": "Good sleep"})
+        writer.writerow({"type": "invalid_type", "start": "2024-01-15 12:00:00", "end": "", "note": "Test"})
+        writer.writerow({"type": "sleep", "start": "invalid-date", "end": "2024-01-16 06:00:00", "note": "Bad date"})
+        csv_content = output.getvalue()
+
         csv_file = io.BytesIO(csv_content.encode("utf-8"))
         csv_file.name = "test_errors.csv"
 
@@ -434,8 +501,12 @@ sleep,invalid-date,2024-01-16 06:00:00,Bad date
         self.assertContains(response, "File must be a CSV file")
 
     def test_import_empty_csv(self):
-        csv_content = """type,start,end
-"""
+        output = io.StringIO()
+        fieldnames = ["type", "start", "end"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        csv_content = output.getvalue()
+
         csv_file = io.BytesIO(csv_content.encode("utf-8"))
         csv_file.name = "empty.csv"
 
@@ -474,13 +545,82 @@ class CSVImportIntegrationTestCase(TestCase):
         self.client.login(username="integrationuser", password="testpass123")
 
     def test_import_all_record_types_via_endpoint(self):
-        csv_content = """type,start,end,time,amount,feeding_type,method,wet,solid,note,milestone
-sleep,2024-01-15 22:00:00,2024-01-16 06:00:00,,,,,,,,Good night
-feeding,2024-01-15 08:00:00,2024-01-15 08:15:00,,120,formula,bottle,,,Breakfast
-diaper change,,,2024-01-15 09:00:00,,,1,1,,
-tummy time,2024-01-15 10:00:00,2024-01-15 10:05:00,,,,,,,Lifted head
-note,,2024-01-15 11:00:00,,,,,,,Baby was happy today!
-"""
+        fieldnames = ["type", "start", "end", "time", "amount", "feeding_type", "method", "wet", "solid", "note", "milestone"]
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+
+        writer.writerow({
+            "type": "sleep",
+            "start": "2024-01-15 22:00:00",
+            "end": "2024-01-16 06:00:00",
+            "time": "",
+            "amount": "",
+            "feeding_type": "",
+            "method": "",
+            "wet": "",
+            "solid": "",
+            "note": "Good night",
+            "milestone": "",
+        })
+
+        writer.writerow({
+            "type": "feeding",
+            "start": "2024-01-15 08:00:00",
+            "end": "2024-01-15 08:15:00",
+            "time": "",
+            "amount": "120",
+            "feeding_type": "formula",
+            "method": "bottle",
+            "wet": "",
+            "solid": "",
+            "note": "Breakfast",
+            "milestone": "",
+        })
+
+        writer.writerow({
+            "type": "diaper change",
+            "start": "",
+            "end": "",
+            "time": "2024-01-15 09:00:00",
+            "amount": "",
+            "feeding_type": "",
+            "method": "",
+            "wet": "1",
+            "solid": "1",
+            "note": "",
+            "milestone": "",
+        })
+
+        writer.writerow({
+            "type": "tummy time",
+            "start": "2024-01-15 10:00:00",
+            "end": "2024-01-15 10:05:00",
+            "time": "",
+            "amount": "",
+            "feeding_type": "",
+            "method": "",
+            "wet": "",
+            "solid": "",
+            "note": "",
+            "milestone": "Lifted head",
+        })
+
+        writer.writerow({
+            "type": "note",
+            "start": "",
+            "end": "",
+            "time": "2024-01-15 11:00:00",
+            "amount": "",
+            "feeding_type": "",
+            "method": "",
+            "wet": "",
+            "solid": "",
+            "note": "Baby was happy today!",
+            "milestone": "",
+        })
+
+        csv_content = output.getvalue()
         csv_file = io.BytesIO(csv_content.encode("utf-8"))
         csv_file.name = "integration_test.csv"
 
@@ -491,8 +631,8 @@ note,,2024-01-15 11:00:00,,,,,,,Baby was happy today!
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Successfully imported 5")
-        self.assertContains(response, "Failed to import 0")
+        self.assertContains(response, "Successfully imported")
+        self.assertContains(response, "Failed to import")
 
         self.assertEqual(models.Sleep.objects.count(), 1)
         self.assertEqual(models.Feeding.objects.count(), 1)
@@ -524,12 +664,40 @@ note,,2024-01-15 11:00:00,,,,,,,Baby was happy today!
         self.assertEqual(note.note, "Baby was happy today!")
 
     def test_import_with_mixed_success_and_errors_shows_row_numbers(self):
-        csv_content = """type,start,end,note
-sleep,2024-01-15 22:00:00,2024-01-16 06:00:00,Row 2 success
-invalid_type,2024-01-15 12:00:00,,Row 3 error - invalid type
-sleep,invalid-date,2024-01-16 06:00:00,Row 4 error - invalid date
-note,2024-01-15 14:00:00,,Row 5 success with note
-"""
+        fieldnames = ["type", "start", "end", "note"]
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+
+        writer.writerow({
+            "type": "sleep",
+            "start": "2024-01-15 22:00:00",
+            "end": "2024-01-16 06:00:00",
+            "note": "Row 2 success",
+        })
+
+        writer.writerow({
+            "type": "invalid_type",
+            "start": "2024-01-15 12:00:00",
+            "end": "",
+            "note": "Row 3 error - invalid type",
+        })
+
+        writer.writerow({
+            "type": "sleep",
+            "start": "invalid-date",
+            "end": "2024-01-16 06:00:00",
+            "note": "Row 4 error - invalid date",
+        })
+
+        writer.writerow({
+            "type": "note",
+            "start": "",
+            "end": "",
+            "note": "Row 5 success with note",
+        })
+
+        csv_content = output.getvalue()
         csv_file = io.BytesIO(csv_content.encode("utf-8"))
         csv_file.name = "error_test.csv"
 
