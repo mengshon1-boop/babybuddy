@@ -1,0 +1,193 @@
+{% load datetime duration i18n %}
+
+<div class="row">
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">
+                    <i class="icon-sleep me-2" aria-hidden="true"></i>{% trans "Sleep" %}
+                </h5>
+            </div>
+            <div class="card-body">
+                {% if summary.sleep.count > 0 %}
+                    <p class="display-4 mb-0">{{ summary.sleep.total_duration|duration_string:"m" }}</p>
+                    <p class="text-muted mb-0">
+                        {% blocktrans count count=summary.sleep.count trimmed %}
+                            {{ count }} sleep session
+                        {% plural %}
+                            {{ count }} sleep sessions
+                        {% endblocktrans %}
+                        {% if summary.sleep.naps_count > 0 %}
+                            {% blocktrans count count=summary.sleep.naps_count trimmed %}
+                                ({{ count }} nap)
+                            {% plural %}
+                                ({{ count }} naps)
+                            {% endblocktrans %}
+                        {% endif %}
+                    </p>
+                {% else %}
+                    <p class="text-muted mb-0">{% trans "No sleep recorded" %}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">
+                    <i class="icon-feeding me-2" aria-hidden="true"></i>{% trans "Feeding" %}
+                </h5>
+            </div>
+            <div class="card-body">
+                {% if summary.feeding.count > 0 %}
+                    <p class="display-4 mb-0">
+                        {% blocktrans count count=summary.feeding.count trimmed %}
+                            {{ count }} feeding
+                        {% plural %}
+                            {{ count }} feedings
+                        {% endblocktrans %}
+                    </p>
+                    {% if summary.feeding.total_amount > 0 %}
+                        <p class="text-muted mb-0">
+                            {% trans "Total" %}: {{ summary.feeding.total_amount }}
+                        </p>
+                    {% endif %}
+                    {% if summary.feeding.by_type %}
+                        <ul class="list-unstyled mt-2 mb-0">
+                            {% for type, data in summary.feeding.by_type.items %}
+                                <li class="text-muted small">
+                                    {{ type|title }}: 
+                                    {% blocktrans count count=data.count trimmed %}
+                                        {{ count }} time
+                                    {% plural %}
+                                        {{ count }} times
+                                    {% endblocktrans %}
+                                    {% if data.total_amount > 0 %}
+                                        ({{ data.total_amount }})
+                                    {% endif %}
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                {% else %}
+                    <p class="text-muted mb-0">{% trans "No feedings recorded" %}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">
+                    <i class="icon-diaperchange me-2" aria-hidden="true"></i>{% trans "Diaper Changes" %}
+                </h5>
+            </div>
+            <div class="card-body">
+                {% if summary.diaper_change.count > 0 %}
+                    <p class="display-4 mb-0">
+                        {% blocktrans count count=summary.diaper_change.count trimmed %}
+                            {{ count }} change
+                        {% plural %}
+                            {{ count }} changes
+                        {% endblocktrans %}
+                    </p>
+                    <ul class="list-unstyled mt-2 mb-0">
+                        {% if summary.diaper_change.by_type.wet > 0 %}
+                            <li class="text-muted small">
+                                💦 {% blocktrans count count=summary.diaper_change.by_type.wet trimmed %}
+                                    {{ count }} wet
+                                {% plural %}
+                                    {{ count }} wet
+                                {% endblocktrans %}
+                            </li>
+                        {% endif %}
+                        {% if summary.diaper_change.by_type.solid > 0 %}
+                            <li class="text-muted small">
+                                💩 {% blocktrans count count=summary.diaper_change.by_type.solid trimmed %}
+                                    {{ count }} solid
+                                {% plural %}
+                                    {{ count }} solid
+                                {% endblocktrans %}
+                            </li>
+                        {% endif %}
+                        {% if summary.diaper_change.by_type.both > 0 %}
+                            <li class="text-muted small">
+                                💦💩 {% blocktrans count count=summary.diaper_change.by_type.both trimmed %}
+                                    {{ count }} both
+                                {% plural %}
+                                    {{ count }} both
+                                {% endblocktrans %}
+                            </li>
+                        {% endif %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted mb-0">{% trans "No diaper changes recorded" %}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">
+                    <i class="icon-tummytime me-2" aria-hidden="true"></i>{% trans "Tummy Time" %}
+                </h5>
+            </div>
+            <div class="card-body">
+                {% if summary.tummy_time.count > 0 %}
+                    <p class="display-4 mb-0">{{ summary.tummy_time.total_duration|duration_string:"s" }}</p>
+                    <p class="text-muted mb-0">
+                        {% blocktrans count count=summary.tummy_time.count trimmed %}
+                            {{ count }} session
+                        {% plural %}
+                            {{ count }} sessions
+                        {% endblocktrans %}
+                    </p>
+                {% else %}
+                    <p class="text-muted mb-0">{% trans "No tummy time recorded" %}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if summary.notes %}
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0">
+                <i class="icon-note me-2" aria-hidden="true"></i>{% trans "Notes" %}
+            </h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-borderless table-striped table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th>{% trans "Time" %}</th>
+                            <th>{% trans "Note" %}</th>
+                            <th>{% trans "Image" %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for note in summary.notes %}
+                            <tr>
+                                <td>{{ note.time|datetime_short }}</td>
+                                <td>{{ note.note }}</td>
+                                <td>
+                                    {% if note.image %}
+                                        <a href="{{ note.image.url }}" target="_blank">
+                                            <i class="icon-image" aria-hidden="true"></i>
+                                        </a>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+{% endif %}

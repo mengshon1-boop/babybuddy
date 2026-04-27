@@ -78,4 +78,14 @@ app_name = "api"
 urlpatterns = [
     path("api/", include(router.urls)),
     path("api/auth/", include("rest_framework.urls", namespace="rest_framework")),
+    path(
+        "api/summary/",
+        views.DailySummaryView.as_view(),
+        name="daily-summary",
+    ),
+    path(
+        "api/summary/<slug:slug>/",
+        views.DailySummaryView.as_view(),
+        name="daily-summary-child",
+    ),
 ]

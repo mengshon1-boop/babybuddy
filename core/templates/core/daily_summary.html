@@ -1,0 +1,74 @@
+{% extends 'babybuddy/page.html' %}
+{% load bootstrap datetime duration i18n %}
+
+{% block title %}
+    {% trans "Daily Summary" %}
+{% endblock %}
+
+{% block breadcrumbs %}
+    <li class="breadcrumb-item active" aria-current="page">{% trans "Daily Summary" %}</li>
+{% endblock %}
+
+{% block content %}
+    <h1>
+        <i class="icon-summary" aria-hidden="true"></i> {% trans "Daily Summary" %}
+    </h1>
+
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <form method="get" class="form-inline">
+                <div class="input-group me-2">
+                    <label class="input-group-text" for="id_date">{% trans "Date" %}</label>
+                    <input type="date" 
+                           class="form-control" 
+                           id="id_date" 
+                           name="date" 
+                           value="{{ selected_date|date:'Y-m-d' }}">
+                </div>
+                {% if children|length > 1 and not selected_child %}
+                    <button type="submit" class="btn btn-primary">{% trans "Show" %}</button>
+                {% endif %}
+            </form>
+        </div>
+        <div class="col-md-6 text-end">
+            <div class="btn-group">
+                <a href="?date={{ date_previous|date:'Y-m-d' }}{% if selected_child %}&child={{ selected_child.slug }}{% endif %}" 
+                   class="btn btn-outline-secondary">
+                    <i class="icon-previous" aria-hidden="true"></i> {% trans "Previous" %}
+                </a>
+                {% if date_next %}
+                    <a href="?date={{ date_next|date:'Y-m-d' }}{% if selected_child %}&child={{ selected_child.slug }}{% endif %}" 
+                       class="btn btn-outline-secondary">
+                        {% trans "Next" %} <i class="icon-next" aria-hidden="true"></i>
+                    </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    {% if selected_child %}
+        <h2 class="mb-3">
+            <a href="{% url 'core:child' selected_child.slug %}">{{ selected_child }}</a>
+            <small class="text-muted">{{ selected_date|date:"l, F j, Y" }}</small>
+        </h2>
+        {% include "core/partials/summary_card.html" with summary=summary child=selected_child %}
+    {% else %}
+        {% for item in summaries %}
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h3 class="mb-0">
+                        <a href="{% url 'core:child' item.child.slug %}">{{ item.child }}</a>
+                        <small class="text-muted">{{ selected_date|date:"l, F j, Y" }}</small>
+                    </h3>
+                </div>
+                <div class="card-body">
+                    {% include "core/partials/summary_card.html" with summary=item.summary child=item.child %}
+                </div>
+            </div>
+        {% empty %}
+            <div class="alert alert-info" role="alert">
+                {% trans "No children found." %}
+            </div>
+        {% endfor %}
+    {% endif %}
+{% endblock %}

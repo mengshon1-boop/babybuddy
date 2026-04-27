@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import datetime
+
 from babybuddy.models import get_user_model
 from core import models
 from django.urls import reverse
@@ -893,3 +895,235 @@ class TestProfileAPITestCase(APITestCase):
         self.assertIn("api_key", response.data)
         self.assertTrue(isinstance(response.data["api_key"], str))
         self.assertGreater(len(response.data["api_key"]), 30)
+
+
+class DailySummaryAPITestCase(APITestCase):
+    fixtures = ["tests.json"]
+
+    def setUp(self):
+        self.client.login(username="admin", password="admin")
+
+    def test_daily_summary_api_endpoint(self):
+        response = self.client.get("/api/summary/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("date", response.data)
+        self.assertIn("summaries", response.data)
+
+    def test_daily_summary_api_with_child(self):
+        child = models.Child.objects.first()
+        response = self.client.get(f"/api/summary/{child.slug}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_daily_summary_api_with_date(self):
+        response = self.client.get("/api/summary/", {"date": "2017-11-18"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["date"], "2017-11-18")
+
+    def test_daily_summary_api_structure(self):
+        child = models.Child.objects.first()
+        response = self.client.get(f"/api/summary/{child.slug}/", {"date": "2017-11-18"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.assertIn("sleep", response.data)
+        self.assertIn("feeding", response.data)
+        self.assertIn("diaper_change", response.data)
+        self.assertIn("tummy_time", response.data)
+        self.assertIn("notes", response.data)
+
+        self.assertIn("total_duration", response.data["sleep"])
+        self.assertIn("count", response.data["sleep"])
+        self.assertIn("naps_count", response.data["sleep"])
+
+        self.assertIn("count", response.data["feeding"])
+        self.assertIn("total_amount", response.data["feeding"])
+        self.assertIn("by_type", response.data["feeding"])
+
+        self.assertIn("count", response.data["diaper_change"])
+        self.assertIn("by_type", response.data["diaper_change"])
+
+        self.assertIn("total_duration", response.data["tummy_time"])
+        self.assertIn("count", response.data["tummy_time"])
+
+    def test_daily_summary_api_multiple_children_isolation(self):
+        child1 = models.Child.objects.create(
+            first_name="Child",
+            last_name="One",
+            birth_date="2023-01-01",
+        )
+        child2 = models.Child.objects.create(
+            first_name="Child",
+            last_name="Two",
+            birth_date="2023-06-01",
+        )
+
+        day = timezone.localdate()
+        day_start = timezone.make_aware(
+            datetime.datetime.combine(day, datetime.time.min)
+        )
+
+        models.Sleep.objects.create(
+            child=child1,
+            start=day_start + datetime.timedelta(hours=10),
+            end=day_start + datetime.timedelta(hours=12),
+            nap=True,
+        )
+
+        models.Sleep.objects.create(
+            child=child2,
+            start=day_start + datetime.timedelta(hours=13),
+            end=day_start + datetime.timedelta(hours=15),
+            nap=True,
+        )
+
+        models.Feeding.objects.create(
+            child=child1,
+            start=day_start + datetime.timedelta(hours=8),
+            end=day_start + datetime.timedelta(hours=8, minutes=15),
+            type="breast milk",
+            method="left breast",
+            amount=100,
+        )
+
+        models.Feeding.objects.create(
+            child=child2,
+            start=day_start + datetime.timedelta(hours=9),
+            end=day_start + datetime.timedelta(hours=9, minutes=20),
+            type="formula",
+            method="bottle",
+            amount=150,
+        )
+
+        models.DiaperChange.objects.create(
+            child=child1,
+            time=day_start + datetime.timedelta(hours=9),
+            wet=True,
+            solid=False,
+        )
+
+        models.DiaperChange.objects.create(
+            child=child2,
+            time=day_start + datetime.timedelta(hours=10),
+            wet=False,
+            solid=True,
+        )
+
+        models.TummyTime.objects.create(
+            child=child1,
+            start=day_start + datetime.timedelta(hours=14),
+            end=day_start + datetime.timedelta(hours=14, minutes=15),
+        )
+
+        models.TummyTime.objects.create(
+            child=child2,
+            start=day_start + datetime.timedelta(hours=15),
+            end=day_start + datetime.timedelta(hours=15, minutes=20),
+        )
+
+        models.Note.objects.create(
+            child=child1,
+            time=day_start + datetime.timedelta(hours=11),
+            note="Note for child 1",
+        )
+
+        models.Note.objects.create(
+            child=child2,
+            time=day_start + datetime.timedelta(hours=12),
+            note="Note for child 2",
+        )
+
+        response1 = self.client.get(
+            f"/api/summary/{child1.slug}/",
+            {"date": day.strftime("%Y-%m-%d")}
+        )
+        response2 = self.client.get(
+            f"/api/summary/{child2.slug}/",
+            {"date": day.strftime("%Y-%m-%d")}
+        )
+
+        self.assertEqual(response1.status_code, status.HTTP_200_OK)
+        self.assertEqual(response2.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(response1.data["sleep"]["count"], 1)
+        self.assertEqual(response2.data["sleep"]["count"], 1)
+        self.assertEqual(response1.data["sleep"]["total_duration"], "02:00:00")
+        self.assertEqual(response2.data["sleep"]["total_duration"], "02:00:00")
+
+        self.assertEqual(response1.data["feeding"]["count"], 1)
+        self.assertEqual(response2.data["feeding"]["count"], 1)
+        self.assertEqual(response1.data["feeding"]["total_amount"], 100.0)
+        self.assertEqual(response2.data["feeding"]["total_amount"], 150.0)
+        self.assertIn("breast milk", response1.data["feeding"]["by_type"])
+        self.assertIn("formula", response2.data["feeding"]["by_type"])
+
+        self.assertEqual(response1.data["diaper_change"]["count"], 1)
+        self.assertEqual(response2.data["diaper_change"]["count"], 1)
+        self.assertEqual(response1.data["diaper_change"]["by_type"]["wet"], 1)
+        self.assertEqual(response2.data["diaper_change"]["by_type"]["solid"], 1)
+
+        self.assertEqual(response1.data["tummy_time"]["count"], 1)
+        self.assertEqual(response2.data["tummy_time"]["count"], 1)
+        self.assertEqual(response1.data["tummy_time"]["total_duration"], "00:15:00")
+        self.assertEqual(response2.data["tummy_time"]["total_duration"], "00:20:00")
+
+        self.assertEqual(len(response1.data["notes"]), 1)
+        self.assertEqual(len(response2.data["notes"]), 1)
+        self.assertEqual(response1.data["notes"][0]["note"], "Note for child 1")
+        self.assertEqual(response2.data["notes"][0]["note"], "Note for child 2")
+
+    def test_daily_summary_api_cross_midnight_sleep_with_duration_assertion(self):
+        child = models.Child.objects.create(
+            first_name="Cross",
+            last_name="Midnight",
+            birth_date="2023-01-01",
+        )
+
+        day = timezone.localdate()
+        previous_day = day - datetime.timedelta(days=1)
+
+        sleep_start = timezone.make_aware(
+            datetime.datetime.combine(previous_day, datetime.time(22, 0))
+        )
+        sleep_end = timezone.make_aware(
+            datetime.datetime.combine(day, datetime.time(6, 0))
+        )
+
+        models.Sleep.objects.create(
+            child=child,
+            start=sleep_start,
+            end=sleep_end,
+            nap=False,
+        )
+
+        response_prev = self.client.get(
+            f"/api/summary/{child.slug}/",
+            {"date": previous_day.strftime("%Y-%m-%d")}
+        )
+        response_current = self.client.get(
+            f"/api/summary/{child.slug}/",
+            {"date": day.strftime("%Y-%m-%d")}
+        )
+
+        self.assertEqual(response_prev.status_code, status.HTTP_200_OK)
+        self.assertEqual(response_current.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(response_prev.data["sleep"]["count"], 1)
+        self.assertEqual(response_current.data["sleep"]["count"], 1)
+
+        self.assertEqual(response_prev.data["sleep"]["total_duration"], "02:00:00")
+        self.assertEqual(response_current.data["sleep"]["total_duration"], "06:00:00")
+
+    def test_daily_summary_api_empty_state(self):
+        child = models.Child.objects.first()
+        empty_day = "2000-01-01"
+
+        response = self.client.get(
+            f"/api/summary/{child.slug}/",
+            {"date": empty_day}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["sleep"]["count"], 0)
+        self.assertEqual(response.data["feeding"]["count"], 0)
+        self.assertEqual(response.data["diaper_change"]["count"], 0)
+        self.assertEqual(response.data["tummy_time"]["count"], 0)
+        self.assertEqual(len(response.data["notes"]), 0)

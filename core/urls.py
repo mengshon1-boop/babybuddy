@@ -26,6 +26,12 @@ urlpatterns = [
         "children/<str:slug>/delete/", views.ChildDelete.as_view(), name="child-delete"
     ),
     path("timeline/", views.Timeline.as_view(), name="timeline"),
+    path("summary/", views.DailySummary.as_view(), name="daily-summary"),
+    path(
+        "summary/<str:slug>/",
+        views.DailySummary.as_view(),
+        name="daily-summary-child",
+    ),
     path("changes/", views.DiaperChangeList.as_view(), name="diaperchange-list"),
     path("changes/add/", views.DiaperChangeAdd.as_view(), name="diaperchange-add"),
     path(

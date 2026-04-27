@@ -5,6 +5,7 @@ from django.db.models import Count
 from django.db.models.functions import Lower
 from django.forms import Form
 from django.http import HttpResponseRedirect
+from django.shortcuts import get_object_or_404
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -603,3 +604,52 @@ class WeightDelete(CoreDeleteView):
     model = models.Weight
     permission_required = ("core.delete_weight",)
     success_url = reverse_lazy("core:weight-list")
+
+
+class DailySummary(PermissionRequiredMixin, TemplateView):
+    template_name = "core/daily_summary.html"
+    permission_required = (
+        "core.view_sleep",
+        "core.view_feeding",
+        "core.view_diaperchange",
+        "core.view_tummytime",
+        "core.view_note",
+    )
+
+    def get_context_data(self, **kwargs):
+        context = super(DailySummary, self).get_context_data(**kwargs)
+
+        from core.utils import get_daily_summary
+        from django.utils import timezone
+
+        child_slug = self.kwargs.get("slug", None)
+        date_str = self.request.GET.get("date", str(timezone.localdate()))
+
+        try:
+            selected_date = timezone.datetime.strptime(date_str, "%Y-%m-%d").date()
+        except ValueError:
+            selected_date = timezone.localdate()
+
+        children = models.Child.objects.all()
+        context["children"] = children
+        context["selected_date"] = selected_date
+        context["date_previous"] = selected_date - timezone.timedelta(days=1)
+        if selected_date < timezone.localdate():
+            context["date_next"] = selected_date + timezone.timedelta(days=1)
+
+        if child_slug:
+            child = get_object_or_404(models.Child, slug=child_slug)
+            context["selected_child"] = child
+            context["summary"] = get_daily_summary(child, selected_date)
+        elif children.count() == 1:
+            child = children.first()
+            context["selected_child"] = child
+            context["summary"] = get_daily_summary(child, selected_date)
+        else:
+            context["summaries"] = []
+            for child in children:
+                context["summaries"].append(
+                    {"child": child, "summary": get_daily_summary(child, selected_date)}
+                )
+
+        return context
