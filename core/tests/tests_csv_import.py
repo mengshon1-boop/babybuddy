@@ -3,22 +3,18 @@ import io
 import datetime
 
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
 from django.test import TestCase
 from django.test import Client as HttpClient
 from django.urls import reverse
 from django.utils import timezone
 
 from core import models
-from core.forms import CSVImportService, ImportError
+from core.services import CSVImportService, ImportError
 
 
 class CSVImportServiceTestCase(TestCase):
     @classmethod
-    def setUpClass(cls):
-        super(CSVImportServiceTestCase, cls).setUpClass()
-        call_command("migrate", verbosity=0)
-
+    def setUpTestData(cls):
         cls.child1 = models.Child.objects.create(
             first_name="Test",
             last_name="Child1",
@@ -338,13 +334,32 @@ feeding,{child1_id},2024-01-15 08:00:00,2024-01-15 08:15:00,formula,bottle
         feeding = models.Feeding.objects.first()
         self.assertEqual(feeding.type, "formula")
 
+    def test_empty_csv_error_count(self):
+        csv_content = """type,start,end
+"""
+        csv_file = self.create_csv_file(csv_content)
+        service = CSVImportService(user=self.user, child_id=self.child1.id)
+        result = service.import_csv(csv_file)
+
+        self.assertEqual(result["success_count"], 0)
+        self.assertEqual(result["error_count"], 1)
+        self.assertEqual(len(result["errors"]), 1)
+
+    def test_file_seek_after_utf8_decode_failure(self):
+        from io import BytesIO
+
+        test_bytes = b'\xff\xfe\x00\x00'
+        csv_file = BytesIO(test_bytes)
+        service = CSVImportService(user=self.user, child_id=self.child1.id)
+        result = service.import_csv(csv_file)
+
+        self.assertEqual(result["error_count"], 1)
+        self.assertIn("decode", result["errors"][0]["message"].lower())
+
 
 class CSVImportViewTestCase(TestCase):
     @classmethod
-    def setUpClass(cls):
-        super(CSVImportViewTestCase, cls).setUpClass()
-        call_command("migrate", verbosity=0)
-
+    def setUpTestData(cls):
         cls.child = models.Child.objects.create(
             first_name="Test",
             last_name="Child",
@@ -431,9 +446,108 @@ sleep,invalid-date,2024-01-16 06:00:00,Bad date
         )
 
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "CSV file is empty")
 
     def test_unauthenticated_user_redirected(self):
         self.client.logout()
         response = self.client.get(reverse("core:csv-import"))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.url)
+
+
+class CSVImportIntegrationTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.child = models.Child.objects.create(
+            first_name="Integration",
+            last_name="Test",
+            birth_date=datetime.date(2020, 1, 1),
+        )
+
+    def setUp(self):
+        self.client = HttpClient()
+        self.user = get_user_model().objects.create_user(
+            username="integrationuser",
+            password="testpass123",
+            is_superuser=True,
+        )
+        self.client.login(username="integrationuser", password="testpass123")
+
+    def test_import_all_record_types_via_endpoint(self):
+        csv_content = """type,start,end,time,amount,feeding_type,method,wet,solid,note,milestone
+sleep,2024-01-15 22:00:00,2024-01-16 06:00:00,,,,,,,,Good night
+feeding,2024-01-15 08:00:00,2024-01-15 08:15:00,,120,formula,bottle,,,Breakfast
+diaper change,,,2024-01-15 09:00:00,,,1,1,,
+tummy time,2024-01-15 10:00:00,2024-01-15 10:05:00,,,,,,,Lifted head
+note,,2024-01-15 11:00:00,,,,,,,Baby was happy today!
+"""
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
+        csv_file.name = "integration_test.csv"
+
+        response = self.client.post(
+            reverse("core:csv-import"),
+            {"csv_file": csv_file, "child": self.child.id},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Successfully imported 5")
+        self.assertContains(response, "Failed to import 0")
+
+        self.assertEqual(models.Sleep.objects.count(), 1)
+        self.assertEqual(models.Feeding.objects.count(), 1)
+        self.assertEqual(models.DiaperChange.objects.count(), 1)
+        self.assertEqual(models.TummyTime.objects.count(), 1)
+        self.assertEqual(models.Note.objects.count(), 1)
+
+        sleep = models.Sleep.objects.first()
+        self.assertEqual(sleep.child, self.child)
+        self.assertEqual(sleep.notes, "Good night")
+
+        feeding = models.Feeding.objects.first()
+        self.assertEqual(feeding.child, self.child)
+        self.assertEqual(feeding.type, "formula")
+        self.assertEqual(feeding.method, "bottle")
+        self.assertEqual(feeding.amount, 120)
+
+        diaper = models.DiaperChange.objects.first()
+        self.assertEqual(diaper.child, self.child)
+        self.assertTrue(diaper.wet)
+        self.assertTrue(diaper.solid)
+
+        tummy = models.TummyTime.objects.first()
+        self.assertEqual(tummy.child, self.child)
+        self.assertEqual(tummy.milestone, "Lifted head")
+
+        note = models.Note.objects.first()
+        self.assertEqual(note.child, self.child)
+        self.assertEqual(note.note, "Baby was happy today!")
+
+    def test_import_with_mixed_success_and_errors_shows_row_numbers(self):
+        csv_content = """type,start,end,note
+sleep,2024-01-15 22:00:00,2024-01-16 06:00:00,Row 2 success
+invalid_type,2024-01-15 12:00:00,,Row 3 error - invalid type
+sleep,invalid-date,2024-01-16 06:00:00,Row 4 error - invalid date
+note,2024-01-15 14:00:00,,Row 5 success with note
+"""
+        csv_file = io.BytesIO(csv_content.encode("utf-8"))
+        csv_file.name = "error_test.csv"
+
+        response = self.client.post(
+            reverse("core:csv-import"),
+            {"csv_file": csv_file, "child": self.child.id},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Successfully imported 2")
+        self.assertContains(response, "Failed to import 2")
+
+        self.assertContains(response, "Row 3")
+        self.assertContains(response, "Row 4")
+
+        self.assertContains(response, "Unsupported record type")
+        self.assertContains(response, "Invalid")
+
+        self.assertEqual(models.Sleep.objects.count(), 1)
+        self.assertEqual(models.Note.objects.count(), 1)

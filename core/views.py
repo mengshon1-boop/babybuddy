@@ -15,6 +15,7 @@ from django.views.generic.edit import CreateView, UpdateView, DeleteView, FormVi
 from babybuddy.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from babybuddy.views import BabyBuddyFilterView, BabyBuddyPaginatedView
 from core import filters, forms, models, timeline
+from core.services import CSVImportService
 
 
 def _prepare_timeline_context_data(context, date, child=None):
@@ -623,7 +624,7 @@ class CSVImportView(LoginRequiredMixin, FormView):
         csv_file = form.cleaned_data["csv_file"]
         child = form.cleaned_data.get("child")
 
-        service = forms.CSVImportService(
+        service = CSVImportService(
             user=self.request.user,
             child_id=child.id if child else None,
         )
